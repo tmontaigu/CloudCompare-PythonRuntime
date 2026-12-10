@@ -34,7 +34,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: 'CloudCompare/CloudCompare'
-          ref: d977b9460fd2ed13d3c82925c4521cca49e79da8
+          ref: c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
           submodules: recursive
 
       - name: Clone PythonRuntime

@@ -31,7 +31,7 @@ if(PYCC_IS_MASTER_PROJECT)
     GIT_REPOSITORY https://github.com/CloudCompare/CloudCompare
     GIT_SUBMODULES "libs/qCC_db/extern/CCCoreLib;libs/CCAppCommon/QDarkStyleSheet;plugins/core/IO/MeshIO;"
     GIT_PROGRESS ON
-    GIT_TAG d977b9460fd2ed13d3c82925c4521cca49e79da8
+    GIT_TAG c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
     GIT_SHALLOW OFF
     GIT_SUBMODULES
   )
