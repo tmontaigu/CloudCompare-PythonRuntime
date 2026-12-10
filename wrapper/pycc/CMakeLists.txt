@@ -16,12 +16,6 @@ else()
 endif()
 
 if(PYCC_IS_MASTER_PROJECT)
-  message(DEBUG "Python_EXECUTABLE: ${Python_EXECUTABLE}")
-
-
-  message(DEBUG "Python_EXECUTABLE: ${Python_EXECUTABLE}")
-  ensure_pybind11_cmake_module_is_in_path()
-
   include(FetchContent)
 
   set(FETCHCONTENT_QUIET OFF)
@@ -33,7 +27,6 @@ if(PYCC_IS_MASTER_PROJECT)
     GIT_PROGRESS ON
     GIT_TAG c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
     GIT_SHALLOW OFF
-    GIT_SUBMODULES
   )
 
   FetchContent_GetProperties(CloudCompare)

@@ -3,8 +3,8 @@ requires = [
     "setuptools>=42",
     "wheel",
     "ninja",
-    "cmake>=3.12",
-    "pybind11<3.0.0",
+    "cmake>=3.15",
+    "pybind11>=3.0",
     "scikit-build"
 ]
 build-backend = "setuptools.build_meta"

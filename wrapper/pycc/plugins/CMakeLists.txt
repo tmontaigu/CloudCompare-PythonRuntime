@@ -46,18 +46,9 @@ if(APPLE)
     )
   endif()
 elseif(UNIX)
-  if(PYCC_IS_MASTER_PROJECT)
-    include(GNUInstallDirs)
-    # This is normally defined by CloudCompare's CMakeLists
-    set(LINUX_INSTALL_SHARED_DESTINATION
-        "${CMAKE_INSTALL_FULL_LIBDIR}/cloudcompare"
-    )
-  endif()
-
-  set(INSTALL_PLUGINS_PATH "${LINUX_INSTALL_SHARED_DESTINATION}/plugins")
-  set(INSTALL_PLUGINS_WRAPPERS_PATH
-      "${LINUX_INSTALL_SHARED_DESTINATION}/plugins-python"
-  )
+  include(GNUInstallDirs)
+  set(INSTALL_PLUGINS_PATH "${CMAKE_INSTALL_LIBDIR}/cloudcompare/plugins")
+  set(INSTALL_PLUGINS_WRAPPERS_PATH "${CMAKE_INSTALL_LIBDIR}/cloudcompare/plugins-python")
 elseif(WIN32)
   if(PYCC_IS_MASTER_PROJECT)
     set(INSTALL_PLUGINS_PATH "pycc/plugins-python")
