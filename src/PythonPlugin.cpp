@@ -25,6 +25,7 @@
 #include "PythonRuntimeSettings.h"
 #include "Resources.h"
 #include "Runtime/Runtime.h"
+#include "Runtime/ccPickingHubBinding.h"
 #include "Utilities.h"
 
 #include <pybind11/pytypes.h>
@@ -259,7 +260,7 @@ QList<QAction *> PythonPlugin::getActions()
         QStringList loaded_paths =
             settings->value(QStringLiteral("RegisterListPath")).value<QStringList>();
 
-        for (const QString& path : loaded_paths)
+        for (const QString &path : loaded_paths)
         {
             QFileInfo fi(path);
             if (!fi.exists())
@@ -523,7 +524,8 @@ void PythonPlugin::setMainAppInterface(ccMainAppInterface *app)
         {
             const auto sys = py::module_::import("sys");
             plgPrint() << "Python prefix: " << QString::fromStdString(py::str(sys.attr("prefix")));
-            plgPrint() << "Python search path: " << QString::fromStdString(py::str(sys.attr("path")));
+            plgPrint() << "Python search path: "
+                       << QString::fromStdString(py::str(sys.attr("path")));
         }
         catch (const py::error_already_set &error)
         {
@@ -711,6 +713,7 @@ void PythonPlugin::finalizeInterpreter()
     // We have to clear registered functions before
     // we finalize the interpreter otherwise our references to
     // python object would outlive the interpreter
+    Runtime::clearPythonPickingListeners();
     m_pluginManager.unloadPlugins();
     m_interp.finalize();
 }

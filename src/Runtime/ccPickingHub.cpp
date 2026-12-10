@@ -1,10 +1,41 @@
+#include "ccPickingHubBinding.h"
+
 #include <pybind11/pybind11.h>
 
 #include <ccPickingHub.h>
 #include <ccPickingListener.h>
 
+#include <map>
+
 namespace py = pybind11;
 using namespace pybind11::literals;
+
+namespace
+{
+struct PickingHubRegistration
+{
+    QMetaObject::Connection destroyedConnection;
+    std::map<ccPickingListener *, py::object> listeners;
+};
+
+std::map<ccPickingHub *, PickingHubRegistration> registeredHubs;
+bool shuttingDown = false;
+} // namespace
+
+void Runtime::clearPythonPickingListeners()
+{
+    shuttingDown = true;
+    while (!registeredHubs.empty())
+    {
+        auto registration = registeredHubs.extract(registeredHubs.begin());
+        auto *hub = registration.key();
+        QObject::disconnect(registration.mapped().destroyedConnection);
+        for (const auto &entry : registration.mapped().listeners)
+        {
+            hub->removeListener(entry.first);
+        }
+    }
+}
 
 // Trampoline class to allow Python classes to inherit from ccPickingListener
 class PickingListenerTrampoline : public ccPickingListener
@@ -27,6 +58,7 @@ class PickingListenerTrampoline : public ccPickingListener
 
 void define_ccPickingHub(py::module &m)
 {
+    shuttingDown = false;
     py::class_<ccPickingListener, PickingListenerTrampoline> listenerClass(
         m, "ccPickingListener", R"doc(
         Point/triangle picking listener interface
@@ -79,12 +111,37 @@ void define_ccPickingHub(py::module &m)
                ccGLWindowInterface::PICKING_MODE mode =
                    ccGLWindowInterface::POINT_OR_TRIANGLE_PICKING)
             {
-                auto *listener = pyListener.cast<ccPickingListener *>();
-                if (!self.addListener(listener, exclusive, autoStartPicking, mode))
+                if (shuttingDown)
                 {
+                    throw std::runtime_error("Python picking listeners are shutting down");
+                }
+                auto &listener = pyListener.cast<ccPickingListener &>();
+                auto [hub, newHub] = registeredHubs.try_emplace(&self);
+                if (newHub)
+                {
+                    hub->second.destroyedConnection =
+                        QObject::connect(&self,
+                                         &QObject::destroyed,
+                                         [key = &self]()
+                                         {
+                                             py::gil_scoped_acquire gil;
+                                             // Unlink before releasing Python references, which can
+                                             // run finalizers.
+                                             auto registration = registeredHubs.extract(key);
+                                         });
+                }
+
+                // Retain the Python subclass before exposing its pointer to the hub.
+                auto &listeners = hub->second.listeners;
+                const auto [entry, inserted] = listeners.try_emplace(&listener, pyListener);
+                if (!self.addListener(&listener, exclusive, autoStartPicking, mode))
+                {
+                    if (inserted)
+                    {
+                        listeners.erase(entry);
+                    }
                     throw std::runtime_error("Failed to add listener");
                 }
-                pyListener.inc_ref();
             },
             "listener"_a,
             "exclusive"_a = false,
@@ -110,11 +167,17 @@ void define_ccPickingHub(py::module &m)
             "removeListener",
             [](ccPickingHub &self, py::object &pyListener, bool autoStopPickingIfLast = true)
             {
-                auto *listener = pyListener.cast<ccPickingListener *>();
-                self.removeListener(listener);
-                // TODO if the user did not give a pyListener that was previously added, this will
-                // crash we wrongly dec ref, CC should return true/false to tell if it was removed
-                pyListener.dec_ref();
+                auto &listener = pyListener.cast<ccPickingListener &>();
+                const auto hub = registeredHubs.find(&self);
+                if (hub == registeredHubs.end())
+                {
+                    return;
+                }
+                auto entry = hub->second.listeners.extract(&listener);
+                if (!entry.empty())
+                {
+                    self.removeListener(&listener, autoStopPickingIfLast);
+                }
             },
             "listener"_a,
             "autoStopPickingIfLast"_a = true,
