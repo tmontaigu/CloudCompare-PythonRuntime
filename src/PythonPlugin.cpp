@@ -517,8 +517,19 @@ void PythonPlugin::registerCommands(ccCommandLineInterface *cmd)
 // since many of our stuff relies on the app interface to be valid
 void PythonPlugin::setMainAppInterface(ccMainAppInterface *app)
 {
-    LogPythonHome();
-    LogPythonPath();
+    if (PythonInterpreter::IsInitialized())
+    {
+        try
+        {
+            const auto sys = py::module_::import("sys");
+            plgPrint() << "Python prefix: " << QString::fromStdString(py::str(sys.attr("prefix")));
+            plgPrint() << "Python search path: " << QString::fromStdString(py::str(sys.attr("path")));
+        }
+        catch (const py::error_already_set &error)
+        {
+            plgWarning() << "Failed to read Python paths: " << error.what();
+        }
+    }
 
     ccStdPluginInterface::setMainAppInterface(app);
     Runtime::setMainAppInterfaceInstance(m_app);
