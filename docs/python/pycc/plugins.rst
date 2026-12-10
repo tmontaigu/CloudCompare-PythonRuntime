@@ -19,7 +19,7 @@ available through python will be compiled and installed.
 qM3C2Dialog
 ___________
 
-.. autoclass:: pycc.plugins.qM3C2.qM3C2Dialog
+.. autoclass:: pycc.plugins::qM3C2.qM3C2Dialog
     :members:
     :undoc-members:
     :show-inheritance:
@@ -28,6 +28,6 @@ ___________
 qM3C2Process
 ____________
 
-.. autoclass:: pycc.plugins.qM3C2.qM3C2Process
+.. autoclass:: pycc.plugins::qM3C2.qM3C2Process
     :members:
     :undoc-members:

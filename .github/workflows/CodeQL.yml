@@ -19,60 +19,45 @@ jobs:
       contents: read
       security-events: write
 
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [ 'cpp' ]
-
-    env:
-      COMPILER: GCC
-      CC: gcc
-      CXX: g++
-
     steps:
       - name: Clone CloudCompare
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: 'CloudCompare/CloudCompare'
           ref: c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
           submodules: recursive
 
       - name: Clone PythonRuntime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: 'plugins/private/CloudCompare-PythonRuntime'
 
-      - name: Install Dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+
+      - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt install -y build-essential cmake ninja-build xvfb doxygen graphviz
-          sudo apt install -y qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools pybind11-dev
-          python3 -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-dev.txt
+          sudo apt-get install -y cmake ninja-build qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools
+          python -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-release.txt
 
-      - name: Configure CMake
-        shell: pwsh
-        run: |
-          mkdir build
-          cmake  `
-            -G Ninja `
-            -B build `
-            -DPLUGIN_PYTHON=ON `
-            -DOPTION_BUILD_CCVIEWER=OFF `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DPLUGIN_STANDARD_QM3C2=ON `
-            .
-
-      # Initializes the CodeQL tools for scanning.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
-          languages: ${{ matrix.language }}
-          # If you wish to specify custom queries, you can do so here or in a config file.
-          # By default, queries listed here will override any specified in a config file.
-          # Prefix the list here with "+" to use these queries and those in the config file.
+          languages: cpp
+          build-mode: manual
+          source-root: plugins/private/CloudCompare-PythonRuntime
 
-          # For more details on CodeQL's query packs, refer to: https://docs.github.com/en/code-security/code-scanning/automatically-scanning-your-code-for-vulnerabilities-and-errors/configuring-code-scanning#using-queries-in-ql-packs
-          # queries: security-extended,security-and-quality
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPython_EXECUTABLE="$(command -v python)" \
+            -DPLUGIN_PYTHON=ON \
+            -DOPTION_BUILD_CCVIEWER=OFF \
+            -DPLUGIN_STANDARD_QM3C2=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -80,6 +65,6 @@ jobs:
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
-          category: "/language:${{matrix.language}}"
-          checkout_path: 'plugins/private/CloudCompare-PythonRuntime' 
+          category: /language:cpp
+          checkout_path: plugins/private/CloudCompare-PythonRuntime
 

@@ -3,6 +3,9 @@ name: Build
 on: [ push, pull_request ]
 
 
+permissions:
+  contents: read
+
 jobs:
   Windows-Build:
     name: Windows embedded-modules=${{matrix.use_embedded_modules}}
@@ -10,33 +13,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        use_embedded_modules: [ ON, OFF ]
+        use_embedded_modules: ['ON', 'OFF']
 
     steps:
       - name: Clone CloudCompare
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: 'CloudCompare/CloudCompare'
           ref: c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
           submodules: recursive
 
       - name: Clone PythonRuntime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: 'plugins/private/CloudCompare-PythonRuntime'
 
-      - name: Install Miniconda
-        uses: conda-incubator/setup-miniconda@v2
+      - name: Set up Miniforge
+        uses: conda-incubator/setup-miniconda@v4
         with:
           activate-environment: CloudCompareDev
-          auto-activate-base: false
+          channels: conda-forge
+          channel-priority: strict
+          auto-activate: false
           python-version: "3.14"
-          miniconda-version: 'latest'
+          miniforge-version: latest
 
       - name: Install Dependencies
         run: |
           conda install -c conda-forge qt6-main==6.8.3 ninja doxygen
-          pip install pytest pybind11<3.0 numpy
+          python -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-release.txt
 
       - name: Configure MSVC console
         uses: ilammy/msvc-dev-cmd@v1
@@ -51,10 +56,11 @@ jobs:
       - name: Configure CMake
         shell: pwsh
         run: |
-          mkdir build
-          cmake  `
+          cmake `
             -G Ninja `
             -B build `
+            "-DCMAKE_PREFIX_PATH=$env:CONDA_PREFIX/Library" `
+            "-DPython_EXECUTABLE=$env:CONDA_PREFIX/python.exe" `
             -DCMAKE_BUILD_TYPE=Release `
             -DOPTION_BUILD_CCVIEWER=OFF `
             -DCMAKE_INSTALL_PREFIX=install `
@@ -69,127 +75,140 @@ jobs:
       - name: Install
         run: cmake --install build
 
-#      - name: Run Tests
-#        run: cmake --build build --target pytest
-
   Ubuntu-Build:
-    name: "Ubuntu Build"
+    name: Ubuntu Build
     runs-on: ubuntu-latest
     steps:
       - name: Clone CloudCompare
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: 'CloudCompare/CloudCompare'
           ref: c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
           submodules: recursive
 
       - name: Clone PythonRuntime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: 'plugins/private/CloudCompare-PythonRuntime'
 
-      - name: Install Dependencies
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+          cache: pip
+          cache-dependency-path: plugins/private/CloudCompare-PythonRuntime/requirements-dev.txt
+
+      - name: Install dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt install -y build-essential cmake ninja-build xvfb doxygen graphviz
-          sudo apt install -y qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools pybind11-dev
-          python3 -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-dev.txt
+          sudo apt-get install -y cmake ninja-build xvfb xauth doxygen graphviz libgl1-mesa-dri
+          sudo apt-get install -y qt6-base-dev qt6-svg-dev qt6-tools-dev qt6-tools-dev-tools
+          python -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-dev.txt
 
       - name: Configure CMake
-        shell: pwsh
         run: |
-          mkdir build
-          cmake  `
-            -G Ninja `
-            -B build `
-            -DPLUGIN_PYTHON=ON `
-            -DOPTION_BUILD_CCVIEWER=OFF `
-            -DCMAKE_BUILD_TYPE=Release `
-            -DPLUGIN_STANDARD_QM3C2=ON `
-            -DOPTION_SUPPORT_3DMOUSE_WITH_HIDAPI=OFF `
-            .
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/install" \
+            -DCMAKE_INSTALL_LIBDIR=lib \
+            -DPython_EXECUTABLE="$(command -v python)" \
+            -DPLUGIN_PYTHON=ON \
+            -DOPTION_BUILD_CCVIEWER=OFF \
+            -DPLUGIN_STANDARD_QM3C2=ON
 
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Install
-        run: sudo cmake --install build
+      - name: Test picking listener lifetime
+        run: cmake --build build --target test_python_picking_listeners
 
-#      - name: Run Tests
-#        run: |
-#          export LD_LIBRARY_PATH=/usr/local/lib
-#          xvfb-run python3 -m pytest plugins/private/CloudCompare-PythonRuntime/tests --cloudcompare_exe /usr/local/bin/CloudCompare --verbose
+      - name: Install
+        run: cmake --install build
+
+      - name: Configure runtime paths for documentation
+        run: |
+          python_libdir="$(python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/install/lib/cloudcompare:$python_libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "CC_PLUGIN_PATH=$GITHUB_WORKSPACE/install/lib/cloudcompare/plugins" >> "$GITHUB_ENV"
 
       - name: Run doctests
-        run: |
-          export LD_LIBRARY_PATH=/usr/local/lib
-          cd plugins/private/CloudCompare-PythonRuntime/docs
-          xvfb-run /usr/local/bin/CloudCompare -SILENT -PYTHON_SCRIPT build_doc.py -b doctest . _doctests
+        working-directory: plugins/private/CloudCompare-PythonRuntime/docs
+        run: xvfb-run "$GITHUB_WORKSPACE/install/bin/CloudCompare" -SILENT -PYTHON_SCRIPT build_doc.py -b doctest . _doctests
 
       - name: Build docs
-        run: |
-          export LD_LIBRARY_PATH=/usr/local/lib
-          cd plugins/private/CloudCompare-PythonRuntime/docs
-          xvfb-run /usr/local/bin/CloudCompare -SILENT -PYTHON_SCRIPT build_doc.py -b html . _build
+        working-directory: plugins/private/CloudCompare-PythonRuntime/docs
+        run: xvfb-run "$GITHUB_WORKSPACE/install/bin/CloudCompare" -SILENT -PYTHON_SCRIPT build_doc.py -b html . _build
 
-      - name: Deploy Documentation
-        if: github.ref == 'refs/heads/master'
-        uses: JamesIves/github-pages-deploy-action@4.1.5
+      - name: Upload documentation
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+        uses: actions/upload-artifact@v4
+        with:
+          name: documentation
+          path: plugins/private/CloudCompare-PythonRuntime/docs/_build
+          if-no-files-found: error
+
+  Deploy-Documentation:
+    name: Deploy documentation
+    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    needs: Ubuntu-Build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          name: documentation
+          path: documentation
+      - name: Serve Sphinx assets without Jekyll
+        run: touch documentation/.nojekyll
+      - uses: JamesIves/github-pages-deploy-action@v4
         with:
           branch: gh-pages
-          folder: plugins/private/CloudCompare-PythonRuntime/docs/_build
-
+          folder: documentation
 
   macOS-Build:
-    name: "macOS Build"
+    name: macOS Build
     runs-on: macos-latest
 
     steps:
       - name: Clone CloudCompare
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: 'CloudCompare/CloudCompare'
           ref: c4e8666ecfdd52a72f2533eae3116fdaf92d8aae
           submodules: recursive
 
       - name: Clone PythonRuntime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: 'plugins/private/CloudCompare-PythonRuntime'
 
-      - name : setup-python
-        uses: actions/setup-python@v5
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-          cache: 'pip'
+          cache: pip
+          cache-dependency-path: plugins/private/CloudCompare-PythonRuntime/requirements-release.txt
 
       - name: Install Dependencies
         run: |
-          brew install qt6 ninja
+          brew install qt@6 ninja
           echo "CMAKE_PREFIX_PATH=$(brew --prefix qt@6)" >> $GITHUB_ENV
-          pip install --upgrade pip
-          pip install pytest "pybind11<3.0"
+          python -m pip install -r plugins/private/CloudCompare-PythonRuntime/requirements-release.txt
 
       - name: Configure CMake
         run: |
-          mkdir build
-          cmake \
-            --log-level=debug \
-            -G Ninja \
-            -B build \
+          cmake -S . -B build -G Ninja \
+            -DPython_EXECUTABLE="$(command -v python)" \
             -DCMAKE_BUILD_TYPE=Release \
             -DOPTION_BUILD_CCVIEWER=OFF \
             -DCMAKE_INSTALL_PREFIX=install \
             -DPLUGIN_PYTHON=ON \
-            -DPLUGIN_STANDARD_QM3C2=ON \
-            .
+            -DPLUGIN_STANDARD_QM3C2=ON
 
       - name: Build
         run: cmake --build build --parallel
 
       - name: Install
-        run: sudo cmake --install build
-
-#      - name: Run Tests
-#        run: |
-#          cmake --build build --target pytest
+        run: cmake --install build
